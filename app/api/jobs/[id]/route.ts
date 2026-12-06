@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getJobById, updateApplicationStatus } from '@/lib/db';
+import { getJobById, getJobPrivate, updateApplicationStatus } from '@/lib/db';
 
 const updateSchema = z.object({
   key: z.string().min(1),
@@ -17,11 +17,12 @@ export async function PATCH(
   if (!job) {
     return NextResponse.json({ error: 'Job not found' }, { status: 404 });
   }
+  const priv = await getJobPrivate(id);
 
   try {
     const body = await req.json();
     const parsed = updateSchema.safeParse(body);
-    if (!parsed.success || parsed.data.key !== job.manage_key) {
+    if (!parsed.success || !priv || parsed.data.key !== priv.manage_key) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

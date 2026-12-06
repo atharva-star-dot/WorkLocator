@@ -1,6 +1,14 @@
 import { PUNE_AREAS } from '../geo';
 import { computeTrustScore } from '../trust';
-import type { AppEvent, Job, PortfolioItem, Verification, Worker } from './types';
+import type {
+  AppEvent,
+  Job,
+  JobPrivate,
+  PortfolioItem,
+  Verification,
+  Worker,
+  WorkerContact,
+} from './types';
 
 function areaCoords(name: string) {
   const a = PUNE_AREAS.find((item) => item.name === name) ?? PUNE_AREAS[0];
@@ -9,9 +17,11 @@ function areaCoords(name: string) {
 
 export interface SeedBundle {
   workers: Worker[];
+  workerContacts: WorkerContact[];
   portfolio: PortfolioItem[];
   verifications: Verification[];
   jobs: Job[];
+  jobPrivate: JobPrivate[];
   events: AppEvent[];
 }
 
@@ -307,6 +317,7 @@ export function buildSeedBundle(): SeedBundle {
   const portfolio: PortfolioItem[] = [];
   const verifications: Verification[] = [];
   const workers: Worker[] = [];
+  const workerContacts: WorkerContact[] = [];
   const events: AppEvent[] = [];
 
   rawWorkers.forEach((rw, wIdx) => {
@@ -382,7 +393,6 @@ export function buildSeedBundle(): SeedBundle {
       language: rw.language,
       bio_local: rw.bio_local,
       bio_en: rw.bio_en,
-      phone: rw.phone,
       show_phone: rw.show_phone,
       photo_url: rw.photo_url,
       phone_verified: rw.phone_verified,
@@ -390,6 +400,12 @@ export function buildSeedBundle(): SeedBundle {
       avg_rating: trust.avgRating,
       trust_score: trust.trustScore,
       created_at: iso(30 - wIdx),
+    });
+
+    workerContacts.push({
+      worker_id: rw.id,
+      phone: rw.phone,
+      updated_at: iso(30 - wIdx),
     });
 
     events.push({
@@ -414,7 +430,7 @@ export function buildSeedBundle(): SeedBundle {
     });
   }
 
-  const jobs: Job[] = [
+  const rawJobs = [
     {
       id: '33333333-3333-4333-8333-333333330001',
       title: 'Bathroom mixer tap & sink leakage repair',
@@ -492,6 +508,27 @@ export function buildSeedBundle(): SeedBundle {
     },
   ];
 
+  const jobs: Job[] = rawJobs.map((rj) => ({
+    id: rj.id,
+    title: rj.title,
+    description: rj.description,
+    trade: rj.trade,
+    location_text: rj.location_text,
+    lat: rj.lat,
+    lng: rj.lng,
+    budget: rj.budget,
+    duration: rj.duration,
+    posted_by_name: rj.posted_by_name,
+    status: rj.status,
+    created_at: rj.created_at,
+  }));
+  const jobPrivate: JobPrivate[] = rawJobs.map((rj) => ({
+    job_id: rj.id,
+    posted_by_phone: rj.posted_by_phone,
+    manage_key: rj.manage_key,
+    created_at: rj.created_at,
+  }));
+
   for (const job of jobs) {
     events.push({
       id: `77777777-7777-4777-8777-${job.id.slice(-12)}`,
@@ -503,5 +540,5 @@ export function buildSeedBundle(): SeedBundle {
     });
   }
 
-  return { workers, portfolio, verifications, jobs, events };
+  return { workers, workerContacts, portfolio, verifications, jobs, jobPrivate, events };
 }

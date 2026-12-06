@@ -5,6 +5,7 @@ import type {
   Application,
   ImpactStats,
   Job,
+  JobPrivate,
   PortfolioItem,
   SessionUser,
   Verification,
@@ -102,6 +103,20 @@ export async function getWorkerByUserId(userId: string): Promise<Worker | null> 
   return isSupa() ? supa.supabaseGetWorkerByUserId(userId) : local.localGetWorkerByUserId(userId);
 }
 
+export async function getOwnWorkerByUserId(userId: string): Promise<Worker | null> {
+  return isSupa()
+    ? supa.supabaseGetOwnWorkerByUserId(userId)
+    : local.localGetOwnWorkerByUserId(userId);
+}
+
+export async function getWorkerPublicPhone(
+  codeOrId: string
+): Promise<{ worker: Worker; phone: string | null } | null> {
+  return isSupa()
+    ? supa.supabaseGetWorkerPublicPhone(codeOrId)
+    : local.localGetWorkerPublicPhone(codeOrId);
+}
+
 export async function getWorkerByCode(code: string): Promise<Worker | null> {
   return isSupa() ? supa.supabaseGetWorkerByCode(code) : local.localGetWorkerByCode(code);
 }
@@ -110,8 +125,14 @@ export async function getWorkerById(id: string): Promise<Worker | null> {
   return isSupa() ? supa.supabaseGetWorkerById(id) : local.localGetWorkerById(id);
 }
 
-export async function updateWorker(workerId: string, patch: Partial<Worker>): Promise<Worker> {
-  return isSupa() ? supa.supabaseUpdateWorker(workerId, patch) : local.localUpdateWorker(workerId, patch);
+export async function updateWorker(
+  workerId: string,
+  patch: Partial<Worker>,
+  ownerUserId?: string
+): Promise<Worker> {
+  return isSupa()
+    ? supa.supabaseUpdateWorker(workerId, patch, ownerUserId)
+    : local.localUpdateWorker(workerId, patch, ownerUserId);
 }
 
 export async function listWorkers(filter: WorkerFilter = {}): Promise<Worker[]> {
@@ -148,6 +169,10 @@ export async function createJob(
 
 export async function getJobById(id: string): Promise<Job | null> {
   return isSupa() ? supa.supabaseGetJobById(id) : local.localGetJobById(id);
+}
+
+export async function getJobPrivate(jobId: string): Promise<JobPrivate | null> {
+  return isSupa() ? supa.supabaseGetJobPrivate(jobId) : local.localGetJobPrivate(jobId);
 }
 
 export async function applyToJob(jobId: string, workerId: string): Promise<Application> {

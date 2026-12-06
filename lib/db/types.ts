@@ -17,7 +17,7 @@ export interface Worker {
   language: Lang | string;
   bio_local: string | null;
   bio_en: string | null;
-  phone: string | null;
+  phone?: string | null;
   show_phone: boolean;
   photo_url: string | null;
   phone_verified: boolean;
@@ -52,9 +52,22 @@ export interface Job {
   budget: number | null;
   duration: string | null;
   posted_by_name: string | null;
-  posted_by_phone: string | null;
+  posted_by_phone?: string | null;
   manage_key?: string;
   status: 'open' | 'filled' | 'closed' | string;
+  created_at: string;
+}
+
+export interface WorkerContact {
+  worker_id: string;
+  phone: string | null;
+  updated_at: string;
+}
+
+export interface JobPrivate {
+  job_id: string;
+  posted_by_phone: string | null;
+  manage_key: string;
   created_at: string;
 }
 

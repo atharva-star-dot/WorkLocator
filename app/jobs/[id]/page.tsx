@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { JobManageClient } from '@/components/JobManageClient';
-import { getJobApplications, getJobById } from '@/lib/db';
+import { getJobApplications, getJobById, getJobPrivate } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,10 +17,11 @@ export default async function JobDetailPage({
   const job = await getJobById(id);
   if (!job) notFound();
 
-  const canManage = Boolean(key && job.manage_key && key === job.manage_key);
+  const priv = key ? await getJobPrivate(job.id) : null;
+  const canManage = Boolean(key && priv?.manage_key && key === priv.manage_key);
   const applications = canManage ? await getJobApplications(job.id) : [];
 
-  const safeJob = { ...job, manage_key: undefined };
+  const safeJob = { ...job, manage_key: undefined, posted_by_phone: undefined };
   return (
     <JobManageClient
       job={safeJob}

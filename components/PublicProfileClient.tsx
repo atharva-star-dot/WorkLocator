@@ -10,12 +10,11 @@ import {
   CreditCard,
   Flag,
   MapPin,
-  MessageCircle,
-  Phone,
   Share2,
 } from 'lucide-react';
 import type { PortfolioItem, Verification, Worker } from '@/lib/db/types';
 import { translateAvailability, translateTrade } from '@/lib/i18n';
+import { ContactWorkerButtons } from './ContactWorkerButtons';
 import { useT } from './LanguageProvider';
 import { QRCard } from './QRCard';
 import { SkillChips } from './SkillChips';
@@ -90,9 +89,6 @@ export function PublicProfileClient({
     showToast(t.reportSent, 'info');
   };
 
-  const cleanPhone = worker.phone ? worker.phone.replace(/\D/g, '') : '';
-  const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-
   return (
     <div className="space-y-6">
       {/* Header Card */}
@@ -162,26 +158,10 @@ export function PublicProfileClient({
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
           <StarRating value={worker.avg_rating} />
           <div className="flex flex-wrap items-center gap-2">
-            {worker.phone && worker.show_phone ? (
-              <>
-                <a
-                  href={`tel:${worker.phone}`}
-                  className="inline-flex min-h-[48px] items-center gap-1.5 rounded-2xl bg-brand-saffron px-4 text-sm font-bold text-ink hover:bg-orange-400"
-                >
-                  <Phone className="h-4 w-4" aria-hidden="true" />
-                  <span>{t.callBtn}</span>
-                </a>
-                <a
-                  href={`https://wa.me/${waPhone}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-[48px] items-center gap-1.5 rounded-2xl bg-success px-4 text-sm font-bold text-white hover:opacity-90"
-                >
-                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>{t.whatsappBtn}</span>
-                </a>
-              </>
-            ) : null}
+            <ContactWorkerButtons
+              workerCode={worker.worker_code}
+              showPhone={worker.show_phone}
+            />
             <button
               type="button"
               onClick={handleShare}

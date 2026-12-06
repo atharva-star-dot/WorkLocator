@@ -76,6 +76,11 @@ async function main() {
     .eq('worker_code', 'WL-PN-0101');
   if (linkErr) throw linkErr;
 
+  const { error: cErr } = await admin
+    .from('worker_contacts')
+    .upsert(bundle.workerContacts, { onConflict: 'worker_id' });
+  if (cErr) throw cErr;
+
   const { error: pErr } = await admin
     .from('portfolio_items')
     .upsert(bundle.portfolio, { onConflict: 'id' });
@@ -88,6 +93,11 @@ async function main() {
 
   const { error: jErr } = await admin.from('jobs').upsert(bundle.jobs, { onConflict: 'id' });
   if (jErr) throw jErr;
+
+  const { error: jpErr } = await admin
+    .from('job_private')
+    .upsert(bundle.jobPrivate, { onConflict: 'job_id' });
+  if (jpErr) throw jpErr;
 
   const { error: eErr } = await admin.from('events').upsert(bundle.events, { onConflict: 'id' });
   if (eErr) throw eErr;

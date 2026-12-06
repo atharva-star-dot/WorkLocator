@@ -15,7 +15,6 @@ create table if not exists workers (
   preferred_work text,                    -- e.g. 'daily wage' | 'contract' | 'both'
   language text default 'hi',
   bio_local text, bio_en text,
-  phone text,
   show_phone boolean default true,
   photo_url text,
   phone_verified boolean default false,   -- DEMO: simulated OTP
@@ -23,6 +22,12 @@ create table if not exists workers (
   avg_rating numeric(3,2) default 0,
   trust_score int default 0,
   created_at timestamptz default now()
+);
+
+create table if not exists worker_contacts (
+  worker_id uuid primary key references workers(id) on delete cascade,
+  phone text,
+  updated_at timestamptz default now()
 );
 
 create table if not exists portfolio_items (
@@ -39,9 +44,16 @@ create table if not exists jobs (
   title text, description text not null, trade text,
   location_text text, lat float8, lng float8,
   budget int, duration text,
-  posted_by_name text, posted_by_phone text,
-  manage_key text not null default encode(gen_random_bytes(8), 'hex'),
+  posted_by_name text,
   status text default 'open',             -- open|filled|closed
+  created_at timestamptz default now()
+);
+
+create table if not exists job_private (
+  job_id uuid primary key references jobs(id) on delete cascade,
+  posted_by_phone text,
+  manage_key text not null default encode(gen_random_bytes(8), 'hex'),
+  owner_user_id uuid references auth.users on delete set null,
   created_at timestamptz default now()
 );
 
@@ -102,7 +114,7 @@ create or replace function nearby_workers(
   id uuid, worker_code text, user_id uuid, name text, trade text, skills text[],
   years_experience int, area text, city text, lat float8, lng float8,
   availability text, preferred_work text, language text, bio_local text, bio_en text,
-  phone text, show_phone boolean, photo_url text, phone_verified boolean,
+  show_phone boolean, photo_url text, phone_verified boolean,
   trust_score int, verified_jobs int, avg_rating numeric, created_at timestamptz,
   distance_km float8
 ) language sql stable as $$
@@ -115,7 +127,7 @@ create or replace function nearby_workers(
   )
   select id, worker_code, user_id, name, trade, skills, years_experience, area, city,
          lat, lng, availability, preferred_work, language, bio_local, bio_en,
-         phone, show_phone, photo_url, phone_verified,
+         show_phone, photo_url, phone_verified,
          trust_score, verified_jobs, avg_rating, created_at, distance_km
   from d
   where distance_km <= p_radius_km

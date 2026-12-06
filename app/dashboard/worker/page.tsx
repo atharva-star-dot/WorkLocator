@@ -1,11 +1,11 @@
 import { redirect } from 'next/navigation';
 import { WorkerDashboardClient } from '@/components/WorkerDashboardClient';
 import {
+  getOwnWorkerByUserId,
   getPortfolioByWorker,
   getSessionUser,
   getVerificationsByWorker,
   getWorkerApplications,
-  getWorkerByUserId,
 } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,7 @@ export default async function WorkerDashboardPage() {
   if (!user) {
     redirect('/login');
   }
-  const worker = await getWorkerByUserId(user.id);
+  const worker = await getOwnWorkerByUserId(user.id);
   if (!worker) {
     redirect('/onboard');
   }

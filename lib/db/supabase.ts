@@ -9,6 +9,7 @@ import type {
   Application,
   ImpactStats,
   Job,
+  JobPrivate,
   PortfolioItem,
   SessionUser,
   Verification,
@@ -64,10 +65,11 @@ export async function supabaseRegisterAndCreateWorker(input: {
   const nextSeq = Number.isFinite(latestSeq) && latestSeq >= 100 ? latestSeq + 1 : 101;
   const workerCode = formatWorkerCode(nextSeq, 'PN');
 
+  const { phone, ...workerFields } = input.worker;
   const { data: workerRow, error: insertErr } = await admin
     .from('workers')
     .insert({
-      ...input.worker,
+      ...workerFields,
       worker_code: workerCode,
       user_id: createdUser.user.id,
     })
@@ -76,6 +78,17 @@ export async function supabaseRegisterAndCreateWorker(input: {
 
   if (insertErr || !workerRow) {
     throw new Error(insertErr?.message || 'Failed to create worker profile');
+  }
+
+  if (phone !== undefined) {
+    await admin.from('worker_contacts').upsert(
+      {
+        worker_id: workerRow.id,
+        phone: phone ?? null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'worker_id' }
+    );
   }
 
   await admin.rpc('recompute_trust', { p_worker: workerRow.id });
@@ -87,7 +100,7 @@ export async function supabaseRegisterAndCreateWorker(input: {
 
   return {
     user: { id: createdUser.user.id, email: normalizedEmail },
-    worker: (refreshed ?? workerRow) as Worker,
+    worker: { ...((refreshed ?? workerRow) as Worker), phone: phone ?? null },
   };
 }
 
@@ -119,6 +132,40 @@ export async function supabaseGetWorkerByUserId(userId: string): Promise<Worker 
   return (data as Worker | null) ?? null;
 }
 
+export async function supabaseGetOwnWorkerByUserId(userId: string): Promise<Worker | null> {
+  const admin = createSupabaseAdminClient();
+  const { data } = await admin.from('workers').select('*').eq('user_id', userId).maybeSingle();
+  if (!data) return null;
+  const { data: contact } = await admin
+    .from('worker_contacts')
+    .select('phone')
+    .eq('worker_id', data.id)
+    .maybeSingle();
+  return { ...(data as Worker), phone: contact?.phone ?? null };
+}
+
+export async function supabaseGetWorkerPublicPhone(
+  codeOrId: string
+): Promise<{ worker: Worker; phone: string | null } | null> {
+  const admin = createSupabaseAdminClient();
+  const isCode = /^WL-/i.test(codeOrId);
+  const { data: worker } = await admin
+    .from('workers')
+    .select('*')
+    [isCode ? 'ilike' : 'eq'](isCode ? 'worker_code' : 'id', codeOrId)
+    .maybeSingle();
+  if (!worker) return null;
+  if (!worker.show_phone) {
+    return { worker: worker as Worker, phone: null };
+  }
+  const { data: contact } = await admin
+    .from('worker_contacts')
+    .select('phone')
+    .eq('worker_id', worker.id)
+    .maybeSingle();
+  return { worker: worker as Worker, phone: contact?.phone ?? null };
+}
+
 export async function supabaseGetWorkerByCode(code: string): Promise<Worker | null> {
   const admin = createSupabaseAdminClient();
   const { data } = await admin
@@ -135,18 +182,48 @@ export async function supabaseGetWorkerById(id: string): Promise<Worker | null> 
   return (data as Worker | null) ?? null;
 }
 
-export async function supabaseUpdateWorker(workerId: string, patch: Partial<Worker>): Promise<Worker> {
+export async function supabaseUpdateWorker(
+  workerId: string,
+  patch: Partial<Worker>,
+  ownerUserId?: string
+): Promise<Worker> {
   const admin = createSupabaseAdminClient();
-  const { data, error } = await admin
-    .from('workers')
-    .update(patch)
-    .eq('id', workerId)
-    .select('*')
-    .single();
-  if (error || !data) throw new Error(error?.message || 'Failed to update worker');
+  const { phone, ...workerPatch } = patch;
+  let updatedRow: Worker | null = null;
+
+  if (Object.keys(workerPatch).length > 0) {
+    let query = admin.from('workers').update(workerPatch).eq('id', workerId);
+    if (ownerUserId) query = query.eq('user_id', ownerUserId);
+    const { data, error } = await query.select('*').single();
+    if (error || !data) throw new Error(error?.message || 'Failed to update worker');
+    updatedRow = data as Worker;
+  } else {
+    let query = admin.from('workers').select('*').eq('id', workerId);
+    if (ownerUserId) query = query.eq('user_id', ownerUserId);
+    const { data } = await query.maybeSingle();
+    if (!data) throw new Error('Worker not found or forbidden');
+    updatedRow = data as Worker;
+  }
+
+  if (phone !== undefined) {
+    await admin.from('worker_contacts').upsert(
+      {
+        worker_id: workerId,
+        phone: phone ?? null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'worker_id' }
+    );
+  }
+
   await admin.rpc('recompute_trust', { p_worker: workerId });
   const { data: refreshed } = await admin.from('workers').select('*').eq('id', workerId).single();
-  return (refreshed ?? data) as Worker;
+  const { data: contact } = await admin
+    .from('worker_contacts')
+    .select('phone')
+    .eq('worker_id', workerId)
+    .maybeSingle();
+  return { ...((refreshed ?? updatedRow) as Worker), phone: contact?.phone ?? null };
 }
 
 export async function supabaseListWorkers(filter: WorkerFilter = {}): Promise<Worker[]> {
@@ -253,15 +330,39 @@ export async function supabaseCreateJob(
   input: Omit<Job, 'id' | 'manage_key' | 'status' | 'created_at'>
 ): Promise<Job> {
   const admin = createSupabaseAdminClient();
-  const { data, error } = await admin.from('jobs').insert(input).select('*').single();
+  const { posted_by_phone, ...publicJob } = input;
+  const { data, error } = await admin.from('jobs').insert(publicJob).select('*').single();
   if (error || !data) throw new Error(error?.message || 'Failed to create job');
-  return data as Job;
+
+  const manageKey = crypto.randomBytes(8).toString('hex');
+  const { data: priv, error: privErr } = await admin
+    .from('job_private')
+    .insert({
+      job_id: data.id,
+      posted_by_phone: posted_by_phone ?? null,
+      manage_key: manageKey,
+    })
+    .select('*')
+    .single();
+  if (privErr) throw new Error(privErr.message);
+
+  return { ...(data as Job), manage_key: priv?.manage_key ?? manageKey };
 }
 
 export async function supabaseGetJobById(id: string): Promise<Job | null> {
   const admin = createSupabaseAdminClient();
   const { data } = await admin.from('jobs').select('*').eq('id', id).maybeSingle();
   return (data as Job | null) ?? null;
+}
+
+export async function supabaseGetJobPrivate(jobId: string): Promise<JobPrivate | null> {
+  const admin = createSupabaseAdminClient();
+  const { data } = await admin
+    .from('job_private')
+    .select('*')
+    .eq('job_id', jobId)
+    .maybeSingle();
+  return (data as JobPrivate | null) ?? null;
 }
 
 export async function supabaseApplyToJob(jobId: string, workerId: string): Promise<Application> {

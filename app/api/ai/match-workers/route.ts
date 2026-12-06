@@ -109,7 +109,7 @@ export async function POST(req: Request) {
         avg_rating: w.avg_rating,
         years_experience: w.years_experience,
         skills: w.skills,
-        phone: w.show_phone ? w.phone : null,
+        phone: null,
         show_phone: w.show_phone,
         photo_url: w.photo_url,
         distance_km: w.distance_km,

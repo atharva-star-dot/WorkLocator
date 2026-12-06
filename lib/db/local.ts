@@ -13,10 +13,12 @@ import type {
   Application,
   ImpactStats,
   Job,
+  JobPrivate,
   PortfolioItem,
   SessionUser,
   Verification,
   Worker,
+  WorkerContact,
   WorkerFilter,
 } from './types';
 
@@ -30,8 +32,10 @@ interface LocalDbSchema {
   nextSeq: number;
   users: LocalAuthUser[];
   workers: Worker[];
+  workerContacts: WorkerContact[];
   portfolio: PortfolioItem[];
   jobs: Job[];
+  jobPrivate: JobPrivate[];
   applications: Application[];
   verifications: Verification[];
   events: AppEvent[];
@@ -87,12 +91,27 @@ function createInitialDb(): LocalDbSchema {
     nextSeq: 113,
     users: [demoUser],
     workers: seed.workers,
+    workerContacts: seed.workerContacts,
     portfolio: seed.portfolio,
     jobs: seed.jobs,
+    jobPrivate: seed.jobPrivate,
     applications: [],
     verifications: seed.verifications,
     events: seed.events,
   };
+}
+
+function stripPublicWorker(w: Worker): Worker {
+  const copy = { ...w };
+  delete copy.phone;
+  return copy;
+}
+
+function stripPublicJob(j: Job): Job {
+  const copy = { ...j };
+  delete copy.posted_by_phone;
+  delete copy.manage_key;
+  return copy;
 }
 
 let writeLock = Promise.resolve();
@@ -104,6 +123,21 @@ async function withDb<T>(fn: (db: LocalDbSchema) => Promise<T> | T, save = false
     try {
       const raw = await fs.readFile(DB_FILE, 'utf-8');
       db = JSON.parse(raw) as LocalDbSchema;
+      if (!Array.isArray(db.workerContacts)) {
+        db.workerContacts = db.workers.map((w) => ({
+          worker_id: w.id,
+          phone: w.phone ?? null,
+          updated_at: w.created_at,
+        }));
+      }
+      if (!Array.isArray(db.jobPrivate)) {
+        db.jobPrivate = db.jobs.map((j) => ({
+          job_id: j.id,
+          posted_by_phone: j.posted_by_phone ?? null,
+          manage_key: j.manage_key ?? crypto.randomBytes(8).toString('hex'),
+          created_at: j.created_at,
+        }));
+      }
     } catch {
       db = createInitialDb();
       await fs.writeFile(DB_FILE, JSON.stringify(db, null, 2), 'utf-8');
@@ -195,8 +229,9 @@ export async function localRegisterAndCreateWorker(input: {
       bioEn: input.worker.bio_en,
     });
 
+    const { phone, ...publicFields } = input.worker;
     const worker: Worker = {
-      ...input.worker,
+      ...publicFields,
       id: crypto.randomUUID(),
       worker_code: workerCode,
       user_id: userId,
@@ -207,8 +242,13 @@ export async function localRegisterAndCreateWorker(input: {
       created_at: new Date().toISOString(),
     };
     db.workers.push(worker);
+    db.workerContacts.push({
+      worker_id: worker.id,
+      phone: phone ?? null,
+      updated_at: worker.created_at,
+    });
 
-    return { user: { id: user.id, email: user.email }, worker };
+    return { user: { id: user.id, email: user.email }, worker: { ...worker, phone: phone ?? null } };
   }, true);
 }
 
@@ -224,25 +264,63 @@ export async function localLogin(emailOrPhone: string, password: string): Promis
 }
 
 export async function localGetWorkerByUserId(userId: string): Promise<Worker | null> {
-  return withDb((db) => db.workers.find((w) => w.user_id === userId) ?? null);
+  return withDb((db) => {
+    const w = db.workers.find((item) => item.user_id === userId);
+    return w ? stripPublicWorker(w) : null;
+  });
+}
+
+export async function localGetOwnWorkerByUserId(userId: string): Promise<Worker | null> {
+  return withDb((db) => {
+    const w = db.workers.find((item) => item.user_id === userId);
+    if (!w) return null;
+    const contact = db.workerContacts.find((c) => c.worker_id === w.id);
+    return { ...stripPublicWorker(w), phone: contact?.phone ?? null };
+  });
+}
+
+export async function localGetWorkerPublicPhone(
+  codeOrId: string
+): Promise<{ worker: Worker; phone: string | null } | null> {
+  return withDb((db) => {
+    const w = db.workers.find(
+      (item) =>
+        item.worker_code.toLowerCase() === codeOrId.toLowerCase() || item.id === codeOrId
+    );
+    if (!w) return null;
+    if (!w.show_phone) return { worker: stripPublicWorker(w), phone: null };
+    const contact = db.workerContacts.find((c) => c.worker_id === w.id);
+    return { worker: stripPublicWorker(w), phone: contact?.phone ?? null };
+  });
 }
 
 export async function localGetWorkerByCode(code: string): Promise<Worker | null> {
-  return withDb((db) => db.workers.find((w) => w.worker_code.toLowerCase() === code.toLowerCase()) ?? null);
+  return withDb((db) => {
+    const w = db.workers.find((item) => item.worker_code.toLowerCase() === code.toLowerCase());
+    return w ? stripPublicWorker(w) : null;
+  });
 }
 
 export async function localGetWorkerById(id: string): Promise<Worker | null> {
-  return withDb((db) => db.workers.find((w) => w.id === id) ?? null);
+  return withDb((db) => {
+    const w = db.workers.find((item) => item.id === id);
+    return w ? stripPublicWorker(w) : null;
+  });
 }
 
 export async function localUpdateWorker(
   workerId: string,
-  patch: Partial<Worker>
+  patch: Partial<Worker>,
+  ownerUserId?: string
 ): Promise<Worker> {
   return withDb((db) => {
     const idx = db.workers.findIndex((w) => w.id === workerId);
     if (idx === -1) throw new Error('Worker not found');
-    const updated = { ...db.workers[idx], ...patch };
+    if (ownerUserId && db.workers[idx].user_id !== ownerUserId) {
+      throw new Error('Forbidden');
+    }
+    const { phone, ...workerPatch } = patch;
+    const updated = stripPublicWorker({ ...db.workers[idx], ...workerPatch });
     const portCount = db.portfolio.filter((p) => p.worker_id === workerId).length;
     const confirmed = db.verifications.filter(
       (v) => v.worker_id === workerId && v.status === 'confirmed'
@@ -265,13 +343,26 @@ export async function localUpdateWorker(
     updated.verified_jobs = trust.verifiedJobs;
     updated.avg_rating = trust.avgRating;
     db.workers[idx] = updated;
-    return updated;
+
+    if (phone !== undefined) {
+      const cIdx = db.workerContacts.findIndex((c) => c.worker_id === workerId);
+      const entry: WorkerContact = {
+        worker_id: workerId,
+        phone: phone ?? null,
+        updated_at: new Date().toISOString(),
+      };
+      if (cIdx === -1) db.workerContacts.push(entry);
+      else db.workerContacts[cIdx] = entry;
+    }
+    const contact = db.workerContacts.find((c) => c.worker_id === workerId);
+    return { ...updated, phone: contact?.phone ?? null };
   }, true);
 }
 
 export async function localListWorkers(filter: WorkerFilter = {}): Promise<Worker[]> {
   return withDb((db) => {
-    let list = db.workers.map((w) => {
+    let list = db.workers.map((raw) => {
+      const w = stripPublicWorker(raw);
       if (
         typeof filter.lat === 'number' &&
         typeof filter.lng === 'number' &&
@@ -395,7 +486,7 @@ export async function localSaveMedia(
 
 export async function localListJobs(trade?: string): Promise<Job[]> {
   return withDb((db) => {
-    let list = db.jobs.filter((j) => j.status === 'open');
+    let list = db.jobs.filter((j) => j.status === 'open').map(stripPublicJob);
     if (trade && trade !== 'all') {
       list = list.filter((j) => j.trade === trade);
     }
@@ -407,20 +498,35 @@ export async function localCreateJob(
   input: Omit<Job, 'id' | 'manage_key' | 'status' | 'created_at'>
 ): Promise<Job> {
   return withDb((db) => {
+    const { posted_by_phone, ...publicJob } = input;
+    const createdAt = new Date().toISOString();
     const job: Job = {
-      ...input,
+      ...publicJob,
       id: crypto.randomUUID(),
-      manage_key: crypto.randomBytes(8).toString('hex'),
       status: 'open',
-      created_at: new Date().toISOString(),
+      created_at: createdAt,
     };
+    const manageKey = crypto.randomBytes(8).toString('hex');
     db.jobs.push(job);
-    return job;
+    db.jobPrivate.push({
+      job_id: job.id,
+      posted_by_phone: posted_by_phone ?? null,
+      manage_key: manageKey,
+      created_at: createdAt,
+    });
+    return { ...job, manage_key: manageKey };
   }, true);
 }
 
 export async function localGetJobById(id: string): Promise<Job | null> {
-  return withDb((db) => db.jobs.find((j) => j.id === id) ?? null);
+  return withDb((db) => {
+    const j = db.jobs.find((item) => item.id === id);
+    return j ? stripPublicJob(j) : null;
+  });
+}
+
+export async function localGetJobPrivate(jobId: string): Promise<JobPrivate | null> {
+  return withDb((db) => db.jobPrivate.find((jp) => jp.job_id === jobId) ?? null);
 }
 
 export async function localApplyToJob(jobId: string, workerId: string): Promise<Application> {
@@ -459,10 +565,13 @@ export async function localGetJobApplications(jobId: string): Promise<Applicatio
   return withDb((db) =>
     db.applications
       .filter((a) => a.job_id === jobId)
-      .map((a) => ({
-        ...a,
-        worker: db.workers.find((w) => w.id === a.worker_id),
-      }))
+      .map((a) => {
+        const w = db.workers.find((item) => item.id === a.worker_id);
+        return {
+          ...a,
+          worker: w ? stripPublicWorker(w) : undefined,
+        };
+      })
   );
 }
 

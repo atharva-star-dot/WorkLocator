@@ -4,11 +4,10 @@ import { useState } from 'react';
 import Link from 'next/link';
 import {
   LocateFixed,
-  MessageCircle,
-  Phone,
   Sparkles,
   Star,
 } from 'lucide-react';
+import { ContactWorkerButtons } from '@/components/ContactWorkerButtons';
 import { useT } from '@/components/LanguageProvider';
 import { VoiceRecorder } from '@/components/VoiceRecorder';
 import { Button } from '@/components/ui/Button';
@@ -313,11 +312,7 @@ export default function NewJobPage() {
           </h2>
 
           <div className="space-y-3">
-            {matches.map((m) => {
-              const cleanPhone = m.phone ? m.phone.replace(/\D/g, '') : '';
-              const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-
-              return (
+            {matches.map((m) => (
                 <article
                   key={m.worker_id}
                   data-testid="match-card"
@@ -357,26 +352,11 @@ export default function NewJobPage() {
                     </span>
 
                     <div className="flex flex-wrap gap-2">
-                      {m.phone && m.show_phone ? (
-                        <>
-                          <a
-                            href={`tel:${m.phone}`}
-                            className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-brand-saffron px-3.5 text-xs font-bold text-ink"
-                          >
-                            <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{t.callBtn}</span>
-                          </a>
-                          <a
-                            href={`https://wa.me/${waPhone}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-success px-3.5 text-xs font-bold text-white"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>{t.whatsappBtn}</span>
-                          </a>
-                        </>
-                      ) : null}
+                      <ContactWorkerButtons
+                        workerCode={m.worker_code}
+                        showPhone={m.show_phone}
+                        compact
+                      />
                       <Link
                         href={`/w/${m.worker_code}`}
                         className="inline-flex min-h-[44px] items-center rounded-xl bg-brand-teal px-3.5 text-xs font-bold text-white"
@@ -386,8 +366,7 @@ export default function NewJobPage() {
                     </div>
                   </div>
                 </article>
-              );
-            })}
+            ))}
           </div>
         </section>
       ) : null}
