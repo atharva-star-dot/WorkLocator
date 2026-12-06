@@ -2,7 +2,9 @@ import crypto from 'node:crypto';
 import { createSupabaseAdminClient } from '../supabase/admin';
 import { createSupabaseServerClient } from '../supabase/server';
 import { formatWorkerCode } from '../trust';
+import { computeAvgOnboardingSec, computeAvgRating } from '../impact';
 import { normalizeWorkerAuthEmail } from '../validation';
+import { classifySupabaseAuthError } from './auth-error';
 import type {
   Application,
   ImpactStats,
@@ -39,13 +41,17 @@ export async function supabaseRegisterAndCreateWorker(input: {
     email_confirm: true,
   });
   if (authErr || !createdUser.user) {
-    throw new Error(authErr?.message || 'Failed to create account');
+    throw classifySupabaseAuthError(authErr ?? new Error('Failed to create account'));
   }
 
-  await serverClient.auth.signInWithPassword({
+  const { data: signInData, error: signInErr } = await serverClient.auth.signInWithPassword({
     email: normalizedEmail,
     password: input.password,
   });
+  if (signInErr || !signInData.session) {
+    await admin.auth.admin.deleteUser(createdUser.user.id).catch(() => undefined);
+    throw classifySupabaseAuthError(signInErr ?? new Error('Account created, but auto sign-in failed'));
+  }
 
   const { data: latestWorkers } = await admin
     .from('workers')
@@ -88,14 +94,18 @@ export async function supabaseRegisterAndCreateWorker(input: {
 export async function supabaseLogin(emailOrPhone: string, password: string): Promise<SessionUser> {
   const normalized = normalizeWorkerAuthEmail(emailOrPhone);
   const client = await createSupabaseServerClient();
-  const { data, error } = await client.auth.signInWithPassword({
-    email: normalized,
-    password,
-  });
-  if (error || !data.user) {
-    throw new Error(error?.message || 'Invalid credentials');
+  try {
+    const { data, error } = await client.auth.signInWithPassword({
+      email: normalized,
+      password,
+    });
+    if (error || !data.user) {
+      throw classifySupabaseAuthError(error ?? new Error('Invalid login credentials'));
+    }
+    return { id: data.user.id, email: data.user.email ?? normalized };
+  } catch (err) {
+    throw classifySupabaseAuthError(err);
   }
-  return { id: data.user.id, email: data.user.email ?? normalized };
 }
 
 export async function supabaseLogout(): Promise<void> {
@@ -418,23 +428,8 @@ export async function supabaseGetImpactStats(): Promise<ImpactStats> {
   const verifications = (verificationsRes.data ?? []) as Array<{ rating: number | null }>;
   const events = (eventsRes.data ?? []) as Array<{ type: string; duration_ms: number | null }>;
 
-  const onboardDurations = events
-    .filter((e) => e.type === 'onboarding_completed' && typeof e.duration_ms === 'number' && e.duration_ms > 0)
-    .map((e) => (e.duration_ms as number) / 1000);
-
-  const avgOnboardingSec =
-    onboardDurations.length > 0
-      ? Math.round(onboardDurations.reduce((a, b) => a + b, 0) / onboardDurations.length)
-      : 82;
-
-  const avgRating =
-    verifications.length > 0
-      ? Number(
-          (
-            verifications.reduce((s, v) => s + (v.rating ?? 0), 0) / verifications.length
-          ).toFixed(2)
-        )
-      : 0;
+  const avgOnboardingSec = computeAvgOnboardingSec(events);
+  const avgRating = computeAvgRating(verifications);
 
   const tradeMap = new Map<string, number>();
   const langMap = new Map<string, number>();

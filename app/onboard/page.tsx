@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Camera,
@@ -26,6 +27,7 @@ import { AVAILABILITIES, TRADES, type Availability, type Lang, type Trade } from
 type Step = 'lang' | 'voice' | 'form' | 'done';
 
 export default function OnboardPage() {
+  const router = useRouter();
   const { lang, setLang, t } = useT();
   const { showToast } = useToast();
 
@@ -151,12 +153,31 @@ export default function OnboardPage() {
           duration_ms: durationMs,
         }),
       });
-      const json = (await res.json()) as { worker?: Worker; error?: string };
+      const json = (await res.json()) as { worker?: Worker; signedIn?: boolean; error?: string };
       if (!res.ok || !json.worker) {
         throw new Error(json.error || 'Could not create profile');
       }
+
+      // Ensure the newly created worker session cookie is active immediately
+      let isSignedIn = Boolean(json.signedIn);
+      if (!isSignedIn) {
+        const meRes = await fetch('/api/auth/me');
+        if (meRes.ok) {
+          const meJson = (await meRes.json()) as { user: { id: string } | null };
+          isSignedIn = Boolean(meJson.user);
+        }
+      }
+      if (!isSignedIn) {
+        await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+      }
+
       setCreatedWorker(json.worker);
       setStep('done');
+      router.refresh();
       showToast(t.onboardSuccessTitle, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Save failed', 'error');

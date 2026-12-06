@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { logEvent, registerWorkerAccount } from '@/lib/db';
+import { AuthServiceError } from '@/lib/db/auth-error';
 import { findPuneArea } from '@/lib/geo';
 import { onboardingInputSchema } from '@/lib/validation';
 
@@ -49,8 +50,14 @@ export async function POST(req: Request) {
       meta: { language: d.language, trade: d.trade },
     });
 
-    return NextResponse.json({ user, worker }, { status: 201 });
+    return NextResponse.json({ user, worker, signedIn: true }, { status: 201 });
   } catch (err) {
+    if (err instanceof AuthServiceError) {
+      return NextResponse.json(
+        { code: err.code, error: err.message },
+        { status: err.status }
+      );
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Registration failed' },
       { status: 400 }

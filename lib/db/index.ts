@@ -14,14 +14,46 @@ import type {
 
 export * from './types';
 
-function isSupa(): boolean {
+declare global {
+  var __workLocatorBackendLogged: boolean | undefined;
+}
+
+export function logActiveDatabaseBackend(): 'supabase' | 'local' | 'misconfigured' {
   const configured = isSupabaseConfigured();
-  if (!configured && process.env.VERCEL === '1') {
+  const mode: 'supabase' | 'local' | 'misconfigured' = configured
+    ? 'supabase'
+    : process.env.VERCEL === '1'
+      ? 'misconfigured'
+      : 'local';
+
+  if (!globalThis.__workLocatorBackendLogged) {
+    globalThis.__workLocatorBackendLogged = true;
+    if (mode === 'supabase') {
+      console.info(
+        `[work-locator] Database backend: Supabase (${process.env.NEXT_PUBLIC_SUPABASE_URL})`
+      );
+    } else if (mode === 'misconfigured') {
+      console.error(
+        '[work-locator] Database backend: MISCONFIGURED on Vercel (Supabase env vars missing; local .data fallback disabled)'
+      );
+    } else {
+      console.info(
+        '[work-locator] Database backend: Local persistent store (.data/work-locator-db.json)'
+      );
+    }
+  }
+
+  return mode;
+}
+
+function isSupa(): boolean {
+  const mode = logActiveDatabaseBackend();
+  if (mode === 'misconfigured') {
     throw new Error(
       'Supabase environment variables (NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY) are required on Vercel; local .data fallback is disabled.'
     );
   }
-  return configured;
+  return mode === 'supabase';
 }
 
 export async function getSessionUser(): Promise<SessionUser | null> {

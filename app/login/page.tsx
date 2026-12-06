@@ -3,10 +3,15 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LogIn, Sparkles } from 'lucide-react';
+import { AlertCircle, LogIn, Sparkles } from 'lucide-react';
 import { useT } from '@/components/LanguageProvider';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
+
+interface LoginErrorState {
+  code: string;
+  message: string;
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,21 +20,41 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loginError, setLoginError] = useState<LoginErrorState | null>(null);
 
   const submitLogin = async (loginEmail: string, loginPass: string) => {
     setLoading(true);
+    setLoginError(null);
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: loginEmail, password: loginPass }),
       });
-      const json = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(json.error || 'Login failed');
+
+      let json: { error?: string; code?: string } = {};
+      try {
+        json = (await res.json()) as { error?: string; code?: string };
+      } catch {
+        // Non-JSON error response
+      }
+
+      if (!res.ok) {
+        const code =
+          json.code || (res.status >= 500 ? 'network' : 'invalid_credentials');
+        const message = json.error || `Login failed (HTTP ${res.status})`;
+        setLoginError({ code, message });
+        showToast(`[${code}] ${message}`, 'error');
+        return;
+      }
+
       router.push('/dashboard/worker');
       router.refresh();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Invalid credentials', 'error');
+      const message =
+        err instanceof Error ? err.message : 'Network error reaching authentication service';
+      setLoginError({ code: 'network', message });
+      showToast(`[network] ${message}`, 'error');
     } finally {
       setLoading(false);
     }
@@ -55,6 +80,22 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {loginError ? (
+            <div
+              role="alert"
+              data-testid="login-error"
+              className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-900"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+              <div className="space-y-0.5">
+                <div className="font-mono text-xs font-bold uppercase text-danger">
+                  {loginError.code}
+                </div>
+                <p className="font-medium">{loginError.message}</p>
+              </div>
+            </div>
+          ) : null}
+
           <div>
             <label htmlFor="login-email" className="block text-sm font-semibold text-ink">
               {t.emailOrPhoneLabel}

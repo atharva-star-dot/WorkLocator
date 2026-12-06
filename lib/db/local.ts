@@ -3,8 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cookies } from 'next/headers';
 import { haversineKm } from '../geo';
+import { computeAvgOnboardingSec, computeAvgRating } from '../impact';
 import { computeTrustScore, formatWorkerCode } from '../trust';
 import { normalizeWorkerAuthEmail } from '../validation';
+import { AuthServiceError } from './auth-error';
 import { buildSeedBundle } from './seed-data';
 import type {
   AppEvent,
@@ -215,7 +217,7 @@ export async function localLogin(emailOrPhone: string, password: string): Promis
   return withDb((db) => {
     const user = db.users.find((u) => u.email === normalized);
     if (!user || !verifyPassword(password, user.passwordHash)) {
-      throw new Error('Invalid email/mobile or password');
+      throw new AuthServiceError('invalid_credentials', 'Invalid email/mobile or password', 401);
     }
     return { id: user.id, email: user.email };
   });
@@ -603,27 +605,10 @@ export async function localLogEvent(event: {
 
 export async function localGetImpactStats(): Promise<ImpactStats> {
   return withDb((db) => {
-    const onboardingDurations = db.events
-      .filter((e) => e.type === 'onboarding_completed' && typeof e.duration_ms === 'number' && e.duration_ms > 0)
-      .map((e) => (e.duration_ms as number) / 1000);
-
-    const avgOnboardingSec =
-      onboardingDurations.length > 0
-        ? Math.round(
-            onboardingDurations.reduce((a, b) => a + b, 0) / onboardingDurations.length
-          )
-        : 82;
+    const avgOnboardingSec = computeAvgOnboardingSec(db.events);
 
     const confirmedVerifications = db.verifications.filter((v) => v.status === 'confirmed');
-    const avgRating =
-      confirmedVerifications.length > 0
-        ? Number(
-            (
-              confirmedVerifications.reduce((s, v) => s + (v.rating ?? 0), 0) /
-              confirmedVerifications.length
-            ).toFixed(2)
-          )
-        : 0;
+    const avgRating = computeAvgRating(confirmedVerifications);
 
     const tradeMap = new Map<string, number>();
     const langMap = new Map<string, number>();

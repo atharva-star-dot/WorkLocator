@@ -3,6 +3,7 @@
 import { Award, Briefcase, Camera, Sparkles, Star, Timer, Users } from 'lucide-react';
 import type { ImpactStats } from '@/lib/db/types';
 import { translateTrade } from '@/lib/i18n';
+import { formatAvgOnboardingSec, formatAvgRating } from '@/lib/impact';
 import { useT } from './LanguageProvider';
 import { StatCard } from './ui/StatCard';
 
@@ -35,7 +36,7 @@ export function ImpactClient({ stats }: { stats: ImpactStats }) {
         />
         <StatCard
           label={t.statAvgOnboard}
-          value={`${stats.avgOnboardingSec}s`}
+          value={formatAvgOnboardingSec(stats.avgOnboardingSec)}
           icon={<Timer className="h-5 w-5" aria-hidden="true" />}
         />
         <StatCard
@@ -50,7 +51,7 @@ export function ImpactClient({ stats }: { stats: ImpactStats }) {
         />
         <StatCard
           label={t.statAvgRating}
-          value={`${stats.avgRating} ★`}
+          value={formatAvgRating(stats.avgRating)}
           icon={<Star className="h-5 w-5" aria-hidden="true" />}
         />
         <StatCard

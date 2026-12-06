@@ -102,10 +102,10 @@ export interface WorkerFilter {
 
 export interface ImpactStats {
   workersOnboarded: number;
-  avgOnboardingSec: number;
+  avgOnboardingSec: number | null;
   portfolioItems: number;
   verifiedJobs: number;
-  avgRating: number;
+  avgRating: number | null;
   jobsPosted: number;
   matchesRun: number;
   byTrade: Array<{ trade: string; count: number }>;

@@ -16,6 +16,7 @@ import {
 import { useT } from './LanguageProvider';
 import { StatCard } from './ui/StatCard';
 import type { ImpactStats } from '@/lib/db/types';
+import { formatAvgOnboardingSec, formatAvgRating } from '@/lib/impact';
 
 export function LandingClient({ stats }: { stats: ImpactStats }) {
   const { t } = useT();
@@ -106,12 +107,12 @@ export function LandingClient({ stats }: { stats: ImpactStats }) {
           />
           <StatCard
             label={t.statAvgRating}
-            value={`${stats.avgRating || 4.8} ★`}
+            value={formatAvgRating(stats.avgRating)}
             icon={<Star className="h-5 w-5" aria-hidden="true" />}
           />
           <StatCard
             label={t.statAvgOnboard}
-            value={`${stats.avgOnboardingSec}s`}
+            value={formatAvgOnboardingSec(stats.avgOnboardingSec)}
             icon={<Timer className="h-5 w-5" aria-hidden="true" />}
           />
         </div>
