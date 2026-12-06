@@ -9,7 +9,7 @@
 |---|---|---|---|
 | TypeScript | `npm run typecheck` (`tsc --noEmit`) | PASS | Exit code `0`, `strict: true` |
 | ESLint | `npm run lint` (`next lint`) | PASS | Exit code `0`, 0 warnings, 0 errors |
-| Unit Tests | `npm run test` (`vitest run`) | PASS | Exit code `0`, **11 files, 19 tests** (`smoke`, `trust`, `geo`, `i18n`, `image`, `matching`, `verification`, `ai`, `gemini-live-path`, `env-routing`, `auth-errors`) |
+| Unit Tests | `npm run test` (`vitest run`) | PASS | Exit code `0`, **12 files, 21 tests** (`smoke`, `trust`, `geo`, `i18n`, `image`, `matching`, `verification`, `ai`, `gemini-live-path`, `env-routing`, `auth-errors`, `impact`) |
 | Production Build | `npm run build` (`next build`) | PASS | Exit code `0`, 20 routes compiled cleanly (ran with network access for `next/font/google`) |
 | Mobile E2E & A11y | `npm run test:e2e` (`playwright test`) | PASS | Exit code `0`, **14/14 tests** at `390×844` mobile Chromium against `next start` (`GEMINI_MOCK=true`, `.data` store, `NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000`) |
 
