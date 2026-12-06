@@ -47,8 +47,16 @@ export async function supabaseRegisterAndCreateWorker(input: {
     password: input.password,
   });
 
-  const { count } = await admin.from('workers').select('*', { count: 'exact', head: true });
-  const workerCode = formatWorkerCode(100 + (count ?? 0) + 1, 'PN');
+  const { data: latestWorkers } = await admin
+    .from('workers')
+    .select('worker_code')
+    .like('worker_code', 'WL-PN-%')
+    .order('worker_code', { ascending: false })
+    .limit(1);
+  const latestCode = latestWorkers?.[0]?.worker_code;
+  const latestSeq = latestCode ? Number.parseInt(latestCode.split('-')[2] ?? '100', 10) : 100;
+  const nextSeq = Number.isFinite(latestSeq) && latestSeq >= 100 ? latestSeq + 1 : 101;
+  const workerCode = formatWorkerCode(nextSeq, 'PN');
 
   const { data: workerRow, error: insertErr } = await admin
     .from('workers')
@@ -144,7 +152,21 @@ export async function supabaseListWorkers(filter: WorkerFilter = {}): Promise<Wo
       p_available: filter.availableOnly ? true : null,
     });
     if (!error && Array.isArray(data)) {
-      const list = data as Worker[];
+      let list = data as Worker[];
+      const needsHydration = list.some(
+        (w) => typeof w.lat !== 'number' || typeof w.lng !== 'number'
+      );
+      if (needsHydration && list.length > 0) {
+        const ids = list.map((w) => w.id);
+        const { data: fullRows } = await admin.from('workers').select('*').in('id', ids);
+        if (Array.isArray(fullRows)) {
+          const fullMap = new Map((fullRows as Worker[]).map((row) => [row.id, row]));
+          list = list.map((item) => ({
+            ...(fullMap.get(item.id) ?? item),
+            distance_km: item.distance_km,
+          }));
+        }
+      }
       if (filter.sort === 'trust') {
         list.sort((a, b) => b.trust_score - a.trust_score);
       } else if (filter.sort === 'rating') {

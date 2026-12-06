@@ -99,9 +99,12 @@ create or replace function nearby_workers(
   p_trade text default null, p_q text default null,
   p_min_exp int default 0, p_available boolean default null
 ) returns table (
-  id uuid, worker_code text, name text, trade text, skills text[],
-  years_experience int, area text, availability text, photo_url text,
-  trust_score int, verified_jobs int, avg_rating numeric, distance_km float8
+  id uuid, worker_code text, user_id uuid, name text, trade text, skills text[],
+  years_experience int, area text, city text, lat float8, lng float8,
+  availability text, preferred_work text, language text, bio_local text, bio_en text,
+  phone text, show_phone boolean, photo_url text, phone_verified boolean,
+  trust_score int, verified_jobs int, avg_rating numeric, created_at timestamptz,
+  distance_km float8
 ) language sql stable as $$
   with d as (
     select w.*, 6371 * 2 * asin(sqrt(
@@ -110,8 +113,10 @@ create or replace function nearby_workers(
     )) as distance_km
     from workers w where w.lat is not null and w.lng is not null
   )
-  select id, worker_code, name, trade, skills, years_experience, area, availability,
-         photo_url, trust_score, verified_jobs, avg_rating, distance_km
+  select id, worker_code, user_id, name, trade, skills, years_experience, area, city,
+         lat, lng, availability, preferred_work, language, bio_local, bio_en,
+         phone, show_phone, photo_url, phone_verified,
+         trust_score, verified_jobs, avg_rating, created_at, distance_km
   from d
   where distance_km <= p_radius_km
     and (p_trade is null or trade = p_trade)

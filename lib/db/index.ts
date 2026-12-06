@@ -15,7 +15,13 @@ import type {
 export * from './types';
 
 function isSupa(): boolean {
-  return isSupabaseConfigured();
+  const configured = isSupabaseConfigured();
+  if (!configured && process.env.VERCEL === '1') {
+    throw new Error(
+      'Supabase environment variables (NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY) are required on Vercel; local .data fallback is disabled.'
+    );
+  }
+  return configured;
 }
 
 export async function getSessionUser(): Promise<SessionUser | null> {

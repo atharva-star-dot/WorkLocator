@@ -3,9 +3,13 @@ import type { ZodType } from 'zod';
 
 let cachedClient: GoogleGenAI | null = null;
 
+function isMockEnabled(): boolean {
+  return process.env.GEMINI_MOCK?.trim().toLowerCase() === 'true';
+}
+
 export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || process.env.GEMINI_MOCK === 'true') {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || isMockEnabled()) {
     return null;
   }
   if (!cachedClient) {
@@ -25,7 +29,7 @@ export interface GenerateJSONOptions<T> {
 export async function generateJSON<T>(
   opts: GenerateJSONOptions<T>
 ): Promise<{ data: T; meta: { fallback: boolean; reason?: string } }> {
-  if (process.env.GEMINI_MOCK === 'true') {
+  if (isMockEnabled()) {
     return { data: opts.fallback(), meta: { fallback: true, reason: 'mock_enabled' } };
   }
 
@@ -60,7 +64,11 @@ export async function generateJSON<T>(
 
       const rawText = response.text;
       if (!rawText) throw new Error('Empty Gemini response');
-      const parsedJson = JSON.parse(rawText);
+      const cleanedText = rawText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/, '')
+        .trim();
+      const parsedJson = JSON.parse(cleanedText);
       const validated = opts.zodSchema.safeParse(parsedJson);
       if (validated.success) {
         return { data: validated.data, meta: { fallback: false } };

@@ -23,11 +23,14 @@ export function QRCard({
       setDataUrl(initialDataUrl);
       return;
     }
+    const siteBase = process.env.NEXT_PUBLIC_SITE_URL?.trim();
     const target =
       profileUrl ||
-      (typeof window !== 'undefined'
-        ? `${window.location.origin}/w/${workerCode}`
-        : `http://localhost:3000/w/${workerCode}`);
+      (siteBase
+        ? `${siteBase.replace(/\/$/, '')}/w/${workerCode}`
+        : typeof window !== 'undefined'
+          ? `${window.location.origin}/w/${workerCode}`
+          : `http://localhost:3000/w/${workerCode}`);
 
     QRCode.toDataURL(target, { width: 220, margin: 1 })
       .then(setDataUrl)

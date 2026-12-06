@@ -31,8 +31,8 @@ export async function POST(req: Request) {
     );
 
     const origin =
+      process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
       req.headers.get('origin') ||
-      process.env.NEXT_PUBLIC_SITE_URL ||
       'http://localhost:3000';
     const url = `${origin.replace(/\/$/, '')}/verify/${verification.token}`;
 

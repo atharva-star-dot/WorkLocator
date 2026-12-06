@@ -6,6 +6,9 @@
 
 Built for **KAAM-SETU (PromptWars × HackAegis × DYPTC)** using Spec-Driven Development ([`specs/`](./specs/)).
 
+- **Live Deployment:** *Pending Vercel URL* (set `NEXT_PUBLIC_SITE_URL` in Vercel Project Settings to your production URL, then replace this line)
+- **Repository:** https://github.com/atharva-star-dot/WorkLocator
+
 ---
 
 ## Problem & Solution
