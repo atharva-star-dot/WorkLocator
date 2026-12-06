@@ -630,7 +630,7 @@ export async function localGetVerificationByToken(
     if (!v) return null;
     const worker = db.workers.find((w) => w.id === v.worker_id);
     if (!worker) return null;
-    return { verification: v, worker };
+    return { verification: v, worker: stripPublicWorker(worker) };
   });
 }
 
@@ -639,6 +639,10 @@ export async function localConfirmVerification(
   rating: number,
   comment?: string | null
 ): Promise<{ verification: Verification; worker: Worker; alreadyConfirmed: boolean }> {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new Error('Rating must be an integer between 1 and 5');
+  }
+
   return withDb((db) => {
     const vIdx = db.verifications.findIndex((item) => item.token === token);
     if (vIdx === -1) throw new Error('Verification token not found');
@@ -646,8 +650,12 @@ export async function localConfirmVerification(
     const wIdx = db.workers.findIndex((w) => w.id === existing.worker_id);
     if (wIdx === -1) throw new Error('Worker not found');
 
-    if (existing.status === 'confirmed') {
-      return { verification: existing, worker: db.workers[wIdx], alreadyConfirmed: true };
+    if (existing.status !== 'pending') {
+      return {
+        verification: existing,
+        worker: stripPublicWorker(db.workers[wIdx]),
+        alreadyConfirmed: true,
+      };
     }
 
     const updated: Verification = {
@@ -690,7 +698,7 @@ export async function localConfirmVerification(
       created_at: new Date().toISOString(),
     });
 
-    return { verification: updated, worker: w, alreadyConfirmed: false };
+    return { verification: updated, worker: stripPublicWorker(w), alreadyConfirmed: false };
   }, true);
 }
 

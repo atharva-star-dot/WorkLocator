@@ -1,24 +1,16 @@
 import { NextResponse } from 'next/server';
-import {
-  createVerification,
-  getSessionUser,
-  getWorkerByUserId,
-} from '@/lib/db';
+import { requireOwnedWorker } from '@/lib/authz';
+import { createVerification } from '@/lib/db';
 import { getDictionary, normalizeLang } from '@/lib/i18n';
 import { verificationRequestSchema } from '@/lib/validation';
 
 export async function POST(req: Request) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const worker = await getWorkerByUserId(user.id);
-  if (!worker) {
-    return NextResponse.json({ error: 'Worker profile not found' }, { status: 404 });
-  }
-
   try {
-    const body = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
+    const auth = await requireOwnedWorker(body?.worker_id);
+    if (!auth.ok) return auth.response;
+    const worker = auth.worker;
+
     const parsed = verificationRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Job title is required' }, { status: 400 });

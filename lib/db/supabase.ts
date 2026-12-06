@@ -460,13 +460,11 @@ export async function supabaseConfirmVerification(
   rating: number,
   comment?: string | null
 ): Promise<{ verification: Verification; worker: Worker; alreadyConfirmed: boolean }> {
-  const admin = createSupabaseAdminClient();
-  const found = await supabaseGetVerificationByToken(token);
-  if (!found) throw new Error('Verification token not found');
-  if (found.verification.status === 'confirmed') {
-    return { ...found, alreadyConfirmed: true };
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new Error('Rating must be an integer between 1 and 5');
   }
 
+  const admin = createSupabaseAdminClient();
   const { data: updated, error } = await admin
     .from('verifications')
     .update({
@@ -476,26 +474,42 @@ export async function supabaseConfirmVerification(
       confirmed_at: new Date().toISOString(),
     })
     .eq('token', token)
+    .eq('status', 'pending')
     .select('*')
-    .single();
-  if (error || !updated) throw new Error(error?.message || 'Failed to confirm');
+    .maybeSingle();
 
-  await admin.rpc('recompute_trust', { p_worker: found.worker.id });
+  if (error) {
+    throw new Error(error.message || 'Failed to confirm verification');
+  }
+
+  if (!updated) {
+    const existing = await supabaseGetVerificationByToken(token);
+    if (!existing) {
+      throw new Error('Verification token not found');
+    }
+    return { ...existing, alreadyConfirmed: true };
+  }
+
+  await admin.rpc('recompute_trust', { p_worker: updated.worker_id });
   await admin.from('events').insert({
     type: 'verification_confirmed',
-    worker_id: found.worker.id,
+    worker_id: updated.worker_id,
     meta: { rating },
   });
 
   const { data: refreshed } = await admin
     .from('workers')
     .select('*')
-    .eq('id', found.worker.id)
+    .eq('id', updated.worker_id)
     .single();
+
+  if (!refreshed) {
+    throw new Error('Worker not found');
+  }
 
   return {
     verification: updated as Verification,
-    worker: (refreshed ?? found.worker) as Worker,
+    worker: refreshed as Worker,
     alreadyConfirmed: false,
   };
 }

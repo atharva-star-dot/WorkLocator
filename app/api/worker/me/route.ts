@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getSessionUser, getWorkerByUserId, updateWorker } from '@/lib/db';
+import { requireOwnedWorker } from '@/lib/authz';
+import { updateWorker } from '@/lib/db';
 import { findPuneArea } from '@/lib/geo';
 import { AVAILABILITIES, TRADES } from '@/lib/validation';
 
@@ -19,17 +20,11 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(req: Request) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const worker = await getWorkerByUserId(user.id);
-  if (!worker) {
-    return NextResponse.json({ error: 'Worker profile not found' }, { status: 404 });
-  }
-
   try {
-    const body = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
+    const auth = await requireOwnedWorker(body?.worker_id);
+    if (!auth.ok) return auth.response;
+
     const parsed = patchSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Invalid profile update' }, { status: 400 });
@@ -42,7 +37,7 @@ export async function PATCH(req: Request) {
         patch.lng = matched.lng;
       }
     }
-    const updated = await updateWorker(worker.id, patch);
+    const updated = await updateWorker(auth.worker.id, patch, auth.user.id);
     return NextResponse.json({ worker: updated });
   } catch (err) {
     return NextResponse.json(

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getSessionUser, getWorkerByUserId, updateWorker } from '@/lib/db';
+import { requireOwnedWorker } from '@/lib/authz';
+import { updateWorker } from '@/lib/db';
 
 const otpSchema = z.object({
   otp: z.string().trim(),
@@ -8,24 +9,22 @@ const otpSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const worker = await getWorkerByUserId(user.id);
-  if (!worker) {
-    return NextResponse.json({ error: 'Worker not found' }, { status: 404 });
-  }
+  const body = (await req.json()) as Record<string, unknown>;
+  const auth = await requireOwnedWorker(body?.worker_id);
+  if (!auth.ok) return auth.response;
 
-  const body = await req.json();
   const parsed = otpSchema.safeParse(body);
   if (!parsed.success || parsed.data.otp !== '123456') {
     return NextResponse.json({ error: 'Invalid demo OTP. Enter 123456.' }, { status: 400 });
   }
 
-  const updated = await updateWorker(worker.id, {
-    phone_verified: true,
-    ...(parsed.data.phone ? { phone: parsed.data.phone } : {}),
-  });
+  const updated = await updateWorker(
+    auth.worker.id,
+    {
+      phone_verified: true,
+      ...(parsed.data.phone ? { phone: parsed.data.phone } : {}),
+    },
+    auth.user.id
+  );
   return NextResponse.json({ worker: updated });
 }

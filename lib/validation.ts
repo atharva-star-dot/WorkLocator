@@ -74,7 +74,7 @@ export const verificationRequestSchema = z.object({
 });
 
 export const verificationConfirmSchema = z.object({
-  rating: z.coerce.number().int().min(1).max(5),
+  rating: z.number().int().min(1).max(5),
   comment: z.string().trim().max(600).optional().nullable(),
 });
 

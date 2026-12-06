@@ -5,6 +5,7 @@ const {
   localListWorkersMock,
   supabaseGetSessionUserMock,
   supabaseGetWorkerByUserIdMock,
+  supabaseGetOwnWorkerByUserIdMock,
   supabaseCreateVerificationMock,
 } = vi.hoisted(() => ({
   supabaseListWorkersMock: vi.fn(async () => []),
@@ -12,6 +13,13 @@ const {
   supabaseGetSessionUserMock: vi.fn(async () => ({ id: 'u1', email: 'w@test.app' })),
   supabaseGetWorkerByUserIdMock: vi.fn(async () => ({
     id: 'w1',
+    user_id: 'u1',
+    worker_code: 'WL-PN-0101',
+    language: 'en',
+  })),
+  supabaseGetOwnWorkerByUserIdMock: vi.fn(async () => ({
+    id: 'w1',
+    user_id: 'u1',
     worker_code: 'WL-PN-0101',
     language: 'en',
   })),
@@ -32,6 +40,7 @@ vi.mock('@/lib/db/supabase', () => ({
   supabaseListWorkers: supabaseListWorkersMock,
   supabaseGetSessionUser: supabaseGetSessionUserMock,
   supabaseGetWorkerByUserId: supabaseGetWorkerByUserIdMock,
+  supabaseGetOwnWorkerByUserId: supabaseGetOwnWorkerByUserIdMock,
   supabaseCreateVerification: supabaseCreateVerificationMock,
 }));
 

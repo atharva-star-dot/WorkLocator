@@ -1,10 +1,6 @@
 import { NextResponse } from 'next/server';
-import {
-  addPortfolioItem,
-  getSessionUser,
-  getWorkerByUserId,
-  saveMediaUpload,
-} from '@/lib/db';
+import { requireOwnedWorker } from '@/lib/authz';
+import { addPortfolioItem, saveMediaUpload } from '@/lib/db';
 import { MAX_IMAGE_BYTES, portfolioCreateSchema } from '@/lib/validation';
 
 function base64ByteLength(dataUrl: string): number {
@@ -13,17 +9,12 @@ function base64ByteLength(dataUrl: string): number {
 }
 
 export async function POST(req: Request) {
-  const user = await getSessionUser();
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  const worker = await getWorkerByUserId(user.id);
-  if (!worker) {
-    return NextResponse.json({ error: 'Worker not found' }, { status: 404 });
-  }
-
   try {
-    const body = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
+    const auth = await requireOwnedWorker(body?.worker_id);
+    if (!auth.ok) return auth.response;
+    const worker = auth.worker;
+
     const parsed = portfolioCreateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
