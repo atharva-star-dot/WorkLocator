@@ -1,0 +1,16 @@
+{
+  "name": "Work Locator",
+  "short_name": "WorkLocator",
+  "description": "Find the skill. See the work. Trust the worker.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F766E",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
