@@ -39,15 +39,17 @@ vi.mock('@/lib/db/local', () => ({
   localListWorkers: localListWorkersMock,
 }));
 
+import { GET as healthGet } from '@/app/api/health/route';
 import { POST as requestVerificationPost } from '@/app/api/worker/request-verification/route';
 import { listWorkers } from '@/lib/db';
 import { isSupabaseConfigured } from '@/lib/supabase/admin';
 
-describe('Vercel Supabase routing, no .data fallback, and NEXT_PUBLIC_SITE_URL priority', () => {
+describe('Vercel & production Supabase routing, /api/health, no .data fallback, and NEXT_PUBLIC_SITE_URL priority', () => {
   const origUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const origAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const origService = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const origVercel = process.env.VERCEL;
+  const origNodeEnv = process.env.NODE_ENV;
   const origSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
 
   afterEach(() => {
@@ -55,6 +57,7 @@ describe('Vercel Supabase routing, no .data fallback, and NEXT_PUBLIC_SITE_URL p
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = origAnon;
     process.env.SUPABASE_SERVICE_ROLE_KEY = origService;
     process.env.VERCEL = origVercel;
+    (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
     process.env.NEXT_PUBLIC_SITE_URL = origSiteUrl;
     supabaseListWorkersMock.mockClear();
     localListWorkersMock.mockClear();
@@ -73,8 +76,9 @@ describe('Vercel Supabase routing, no .data fallback, and NEXT_PUBLIC_SITE_URL p
     expect(localListWorkersMock).not.toHaveBeenCalled();
   });
 
-  it('throws on Vercel instead of falling back to .data when Supabase env vars are missing', async () => {
-    process.env.VERCEL = '1';
+  it('throws in NODE_ENV=production instead of falling back to .data when Supabase env vars are missing', async () => {
+    delete process.env.VERCEL;
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -82,6 +86,32 @@ describe('Vercel Supabase routing, no .data fallback, and NEXT_PUBLIC_SITE_URL p
     expect(isSupabaseConfigured()).toBe(false);
     await expect(listWorkers()).rejects.toThrow(/local \.data fallback is disabled/i);
     expect(localListWorkersMock).not.toHaveBeenCalled();
+
+    const healthRes = await healthGet();
+    expect(healthRes.status).toBe(500);
+    const healthJson = (await healthRes.json()) as { ok: boolean; error: string };
+    expect(healthJson.ok).toBe(false);
+    expect(healthJson.error).toMatch(/NODE_ENV=production/);
+  });
+
+  it('/api/health returns backend supabase or local accurately', async () => {
+    delete process.env.VERCEL;
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    const localRes = await healthGet();
+    expect(localRes.status).toBe(200);
+    expect(await localRes.json()).toEqual({ ok: true, backend: 'local' });
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-key';
+
+    const supaRes = await healthGet();
+    expect(supaRes.status).toBe(200);
+    expect(await supaRes.json()).toEqual({ ok: true, backend: 'supabase' });
   });
 
   it('uses NEXT_PUBLIC_SITE_URL for verification and WhatsApp links even if Origin header differs', async () => {

@@ -18,7 +18,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'node ./node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000',
+    command: 'node ./node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3000',
     cwd: __dirname,
     url: 'http://127.0.0.1:3000',
     reuseExistingServer: !process.env.CI,
@@ -28,6 +28,6 @@ export default defineConfig({
       GEMINI_MOCK: 'true',
       NEXT_PUBLIC_SITE_URL: 'http://127.0.0.1:3000',
     },
-    timeout: 60_000,
+    timeout: 120_000,
   },
 });
