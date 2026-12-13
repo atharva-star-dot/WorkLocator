@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { haversineKm } from '../geo';
 import { computeAvgOnboardingSec, computeAvgRating } from '../impact';
 import { computeTrustScore, formatWorkerCode } from '../trust';
+import { validateBase64Image } from '../upload-security';
 import { normalizeWorkerAuthEmail } from '../validation';
 import { AuthServiceError } from './auth-error';
 import { buildSeedBundle } from './seed-data';
@@ -475,12 +476,15 @@ export async function localSaveMedia(
   workerId: string,
   base64DataUrl: string
 ): Promise<string> {
-  const clean = base64DataUrl.includes(',') ? base64DataUrl.split(',')[1] : base64DataUrl;
-  const buf = Buffer.from(clean, 'base64');
-  const fileName = `${crypto.randomUUID()}.jpg`;
+  const checked = validateBase64Image(base64DataUrl);
+  if (!checked.ok) {
+    throw new Error(checked.error);
+  }
+  const ext = checked.mimeType === 'image/png' ? 'png' : checked.mimeType === 'image/webp' ? 'webp' : 'jpg';
+  const fileName = `${crypto.randomUUID()}.${ext}`;
   const dir = path.join(UPLOADS_DIR, workerId);
   await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, fileName), buf);
+  await fs.writeFile(path.join(dir, fileName), checked.buffer);
   return `/api/media/${workerId}/${fileName}`;
 }
 

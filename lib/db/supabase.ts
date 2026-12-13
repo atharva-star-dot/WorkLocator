@@ -3,6 +3,7 @@ import { createSupabaseAdminClient } from '../supabase/admin';
 import { createSupabaseServerClient } from '../supabase/server';
 import { formatWorkerCode } from '../trust';
 import { computeAvgOnboardingSec, computeAvgRating } from '../impact';
+import { validateBase64Image } from '../upload-security';
 import { normalizeWorkerAuthEmail } from '../validation';
 import { classifySupabaseAuthError } from './auth-error';
 import type {
@@ -305,12 +306,15 @@ export async function supabaseAddPortfolioItem(
 }
 
 export async function supabaseSaveMedia(workerId: string, base64DataUrl: string): Promise<string> {
+  const checked = validateBase64Image(base64DataUrl);
+  if (!checked.ok) {
+    throw new Error(checked.error);
+  }
+  const ext = checked.mimeType === 'image/png' ? 'png' : checked.mimeType === 'image/webp' ? 'webp' : 'jpg';
   const admin = createSupabaseAdminClient();
-  const clean = base64DataUrl.includes(',') ? base64DataUrl.split(',')[1] : base64DataUrl;
-  const buf = Buffer.from(clean, 'base64');
-  const filePath = `workers/${workerId}/${crypto.randomUUID()}.jpg`;
-  const { error } = await admin.storage.from('work-media').upload(filePath, buf, {
-    contentType: 'image/jpeg',
+  const filePath = `workers/${workerId}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await admin.storage.from('work-media').upload(filePath, checked.buffer, {
+    contentType: checked.mimeType,
     upsert: false,
   });
   if (error) throw new Error(error.message);

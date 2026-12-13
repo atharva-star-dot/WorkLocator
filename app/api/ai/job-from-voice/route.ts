@@ -5,7 +5,9 @@ import { VOICE_JOB_PROMPT } from '@/lib/ai/prompts';
 import { voiceJobSchema } from '@/lib/ai/schemas';
 import { normalizeLang } from '@/lib/i18n';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
-import { MAX_AUDIO_BYTES } from '@/lib/validation';
+import { enforceMultipartCap, validateAudioFile } from '@/lib/upload-security';
+
+const MAX_AUDIO_MULTIPART_BYTES = 2_500_000;
 
 export async function POST(req: Request) {
   const ip = getClientIp(req.headers);
@@ -14,25 +16,31 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
   }
 
+  const capErr = enforceMultipartCap(req, MAX_AUDIO_MULTIPART_BYTES);
+  if (capErr) return capErr;
+
+  let formData: FormData;
   try {
-    const formData = await req.formData();
-    const audio = formData.get('audio');
-    const lang = normalizeLang(
-      typeof formData.get('lang') === 'string' ? String(formData.get('lang')) : 'en'
-    );
+    formData = await req.formData();
+  } catch {
+    return NextResponse.json({ error: 'Invalid multipart form data' }, { status: 400 });
+  }
 
-    if (!(audio instanceof File) || audio.size === 0 || audio.size > MAX_AUDIO_BYTES) {
-      return NextResponse.json({ error: 'Valid audio file under 2 MB required' }, { status: 400 });
-    }
+  const audioCheck = validateAudioFile(formData.get('audio'));
+  if (!audioCheck.ok) return audioCheck.response;
 
-    const buf = await audio.arrayBuffer();
+  const lang = normalizeLang(
+    typeof formData.get('lang') === 'string' ? String(formData.get('lang')) : 'en'
+  );
+
+  try {
+    const buf = await audioCheck.file.arrayBuffer();
     const base64Audio = Buffer.from(buf).toString('base64');
-    const mimeType = audio.type && audio.type.startsWith('audio/') ? audio.type : 'audio/webm';
 
     const result = await generateJSON({
       parts: [
         VOICE_JOB_PROMPT,
-        { inlineData: { data: base64Audio, mimeType } },
+        { inlineData: { data: base64Audio, mimeType: audioCheck.mimeType } },
       ],
       zodSchema: voiceJobSchema,
       fallback: () => getVoiceJobFixture(lang),
@@ -41,7 +49,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ data: result.data, meta: result.meta });
   } catch {
     return NextResponse.json({
-      data: getVoiceJobFixture('en'),
+      data: getVoiceJobFixture(lang),
       meta: { fallback: true, reason: 'exception' },
     });
   }

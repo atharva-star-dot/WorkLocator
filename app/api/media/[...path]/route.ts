@@ -20,9 +20,13 @@ export async function GET(
 
   try {
     const data = await fs.readFile(joined);
+    const ext = path.extname(joined).toLowerCase();
+    const contentType =
+      ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
     return new NextResponse(data, {
       headers: {
-        'Content-Type': 'image/jpeg',
+        'Content-Type': contentType,
+        'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'public, max-age=31536000, immutable',
       },
     });

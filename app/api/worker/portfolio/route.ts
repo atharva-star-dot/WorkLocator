@@ -1,36 +1,49 @@
 import { NextResponse } from 'next/server';
 import { requireOwnedWorker } from '@/lib/authz';
 import { addPortfolioItem, saveMediaUpload } from '@/lib/db';
-import { MAX_IMAGE_BYTES, portfolioCreateSchema } from '@/lib/validation';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import { readJsonBodyWithCap, validateBase64Image } from '@/lib/upload-security';
+import { portfolioCreateSchema } from '@/lib/validation';
 
-function base64ByteLength(dataUrl: string): number {
-  const clean = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-  return Math.floor((clean.length * 3) / 4);
-}
+const MAX_PORTFOLIO_JSON_BYTES = 15_000_000;
 
 export async function POST(req: Request) {
+  const ip = getClientIp(req.headers);
+  const limit = checkRateLimit(`portfolio-upload:${ip}`, 20, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json({ error: 'Too many uploads, please wait a minute.' }, { status: 429 });
+  }
+
+  const bodyRes = await readJsonBodyWithCap<Record<string, unknown>>(req, MAX_PORTFOLIO_JSON_BYTES);
+  if (!bodyRes.ok) return bodyRes.response;
+
+  const body = bodyRes.data;
+  const auth = await requireOwnedWorker(body?.worker_id);
+  if (!auth.ok) return auth.response;
+  const worker = auth.worker;
+
+  const parsed = portfolioCreateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: 'Please complete title, category, description, and work photo.' },
+      { status: 400 }
+    );
+  }
+
+  const d = parsed.data;
+  const afterCheck = validateBase64Image(d.after_image_base64);
+  if (!afterCheck.ok) {
+    return NextResponse.json({ error: afterCheck.error }, { status: afterCheck.status });
+  }
+
+  if (d.before_image_base64) {
+    const beforeCheck = validateBase64Image(d.before_image_base64);
+    if (!beforeCheck.ok) {
+      return NextResponse.json({ error: beforeCheck.error }, { status: beforeCheck.status });
+    }
+  }
+
   try {
-    const body = (await req.json()) as Record<string, unknown>;
-    const auth = await requireOwnedWorker(body?.worker_id);
-    if (!auth.ok) return auth.response;
-    const worker = auth.worker;
-
-    const parsed = portfolioCreateSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Please complete title, category, description, and work photo.' },
-        { status: 400 }
-      );
-    }
-
-    const d = parsed.data;
-    if (base64ByteLength(d.after_image_base64) > MAX_IMAGE_BYTES) {
-      return NextResponse.json({ error: 'Image exceeds 5 MB limit' }, { status: 400 });
-    }
-    if (d.before_image_base64 && base64ByteLength(d.before_image_base64) > MAX_IMAGE_BYTES) {
-      return NextResponse.json({ error: 'Before image exceeds 5 MB limit' }, { status: 400 });
-    }
-
     const afterUrl = await saveMediaUpload(worker.id, d.after_image_base64);
     const beforeUrl = d.before_image_base64
       ? await saveMediaUpload(worker.id, d.before_image_base64)

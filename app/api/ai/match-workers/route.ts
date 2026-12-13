@@ -10,6 +10,7 @@ import { workerMatchesSchema } from '@/lib/ai/schemas';
 import { listWorkers, logEvent } from '@/lib/db';
 import { normalizeLang } from '@/lib/i18n';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import { readJsonBodyWithCap } from '@/lib/upload-security';
 
 const requestSchema = z.object({
   job_id: z.string().optional().nullable(),
@@ -28,8 +29,9 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json();
-    const parsed = requestSchema.safeParse(body);
+    const bodyRes = await readJsonBodyWithCap(req, 32_768);
+    if (!bodyRes.ok) return bodyRes.response;
+    const parsed = requestSchema.safeParse(bodyRes.data);
     if (!parsed.success) {
       return NextResponse.json({ error: 'Job description is required' }, { status: 400 });
     }
